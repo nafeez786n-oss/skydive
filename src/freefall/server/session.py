@@ -353,6 +353,7 @@ class Session:
         # until a client names one: the brain's own OS (platforms.py).
         self.platform = None
         self.app_notes = getattr(cfg, "app_notes", True)  # per-app notes in the prompt
+        self.speed: float | None = None  # 0.0 careful .. 1.0 fast (from client.state)
         self.last_error = None
         self.capabilities = set()
         # (t, verb, line) per acknowledged mutating command, newest ACTION_TIMES_KEPT
@@ -812,6 +813,9 @@ class Session:
                     # brain could not transcribe (`speech_fallback`): handled
                     # as speech, with the pointer from its input.audio.end.
                     await self.heard(d["text"])
+                elif not replay and not required and self.live is not None and await self.live.feed_text(d["text"]):
+                    # Keep typed follow-ups inside the active Live voice+text session.
+                    pass
                 else:
                     self.request_pointer = _point(d.get("pointer"))
                     # Typed by the user, unless it is a History replay: a replayed
@@ -821,6 +825,11 @@ class Session:
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
                     raise ValueError("invalid held keys")
+                if "speed" in d:
+                    sp = d["speed"]
+                    if not isinstance(sp, (int, float)) or isinstance(sp, bool) or not 0.0 <= float(sp) <= 1.0:
+                        raise ValueError("invalid speed")
+                    self.speed = float(sp)
                 # A report without ax_focus means nothing is focused (or the
                 # client cannot tell): never keep an older focus.
                 # Checked first: a malformed hold rejects the whole report,
@@ -1021,7 +1030,11 @@ class Session:
                 max_seconds=cfg.max_seconds,
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
-                app_response_timeout_s=cfg.app_response_timeout_s,
+                app_response_timeout_s=(
+                    round(max(0.5, cfg.app_response_timeout_s * (1.6 - 1.2 * self.speed)), 2)
+                    if self.speed is not None
+                    else cfg.app_response_timeout_s
+                ),
                 coordinate_space=cfg.coordinate_space,
                 language=cfg.stt_language,
                 guide=guide,
@@ -1037,13 +1050,15 @@ class Session:
         )
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
+        if planning and (custom := getattr(cfg, "custom_instructions", "").strip()):
+            b.hints.append(f"User preferences (always follow unless unsafe):\n{custom[:2000]}")
         if planning and self.draw_notes:
             b.hints.extend(self.draw_notes)
             self.draw_notes = []
         # ax_focus (app text: a name and dialog text) is for the safety gate
         # only; the planner sees the app through the screenshot and the
         # element table. drive_consent is not the planner's business either.
-        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
+        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent", "speed")}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
         if planning and self.memory:
@@ -1513,7 +1528,15 @@ class Session:
                 decider = get_decider(cfg.decider, cfg)
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
-                agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+                agent = LiveAgent(
+                    self,
+                    backend,
+                    resolver,
+                    decider,
+                    speak=speak,
+                    custom_instructions=getattr(cfg, "custom_instructions", ""),
+                    budget_usd=(getattr(cfg, "live_budget_usd", 0.0) or None),
+                )
                 await agent.start()
                 break
             except Exception as exc:

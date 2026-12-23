@@ -120,6 +120,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Per-app notes go into the planner prompt: a user who turned them off
         # keeps them off whatever a cloned repo says.
         "app_notes",
+        # Global user instructions go into planner and Live prompts.
+        "custom_instructions",
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
@@ -267,6 +269,8 @@ class Config:
     live_provider: str = "gemini-live:gemini-live-1"
     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
+    # Optional Live mode allowance (USD): warns at 10/20/30/40% and pauses at 50%.
+    live_budget_usd: float = 0.0
 
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
     # unless that provider is picked. "" = find a trusted `codex` in the usual
@@ -293,6 +297,8 @@ class Config:
     # model only for the app they are written for. False: never sent. A
     # client can turn them off per session (session.create `app_notes: false`).
     app_notes: bool = True
+    # Global user instructions (Skydive-style) sent to planner and Live sessions.
+    custom_instructions: str = ""
 
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))
@@ -606,6 +612,8 @@ def load_config(
         )
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check FREEFALL_FRAMES_PER_TURN or the config file)")
+    if cfg.live_budget_usd < 0:
+        raise ConfigError("live_budget_usd must be 0 (off) or positive (check FREEFALL_LIVE_BUDGET_USD or the config file)")
     early = str(cfg.stt_early or "auto").strip().lower()
     if early not in ("auto", "on", "off"):
         raise ConfigError(

@@ -434,13 +434,16 @@ public struct ClientState: Codable, Equatable, Sendable {
     /// or no Accessibility access): the reason, and since when (session clock).
     public var frames_held: String? = nil
     public var frames_held_since: Double? = nil
+    /// User pace preference from 0 (careful) to 1 (fast).
+    public var speed: Double? = nil
     public init(held: [String], frontmostApp: String?, pointerX: Double, pointerY: Double, axFocus: (role: String, title: String)? = nil,
-                focusContext: String? = nil, focusAfterCmd: String? = nil) {
+                focusContext: String? = nil, focusAfterCmd: String? = nil, speed: Double? = nil) {
         self.held = held
         self.frontmost_app = frontmostApp
         self.pointer = Point(x: pointerX, y: pointerY)
         let context = focusContext.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         self.ax_focus = axFocus.map { Focus(role: $0.role, title: $0.title, context: context, after_cmd: focusAfterCmd) }
+        self.speed = speed
     }
 }
 

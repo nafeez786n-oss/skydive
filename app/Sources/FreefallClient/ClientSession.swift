@@ -74,6 +74,8 @@ public struct SessionConfig {
     /// on by default). Full-screen capture only: Private mode frames never
     /// hold the drawing layer.
     public var drawingsVisible = true
+    /// User pace preference from 0 (careful, longer settle wait) to 1 (fast).
+    public var speed: Double = 0.5
     public init() {}
 }
 
@@ -120,6 +122,8 @@ public final class ClientSession {
     /// Pill timeout, copied from `config` so Settings can change it on the
     /// session that is already open.
     public var confirmCountdown: Double
+    /// User pace preference (0 careful .. 1 fast), sent to the brain on change.
+    public var speed: Double { didSet { publishState(force: true) } }
     /// Live voice playback, copied from `config` so turning spoken replies off
     /// in Settings silences the session that is already open.
     public var speakLive: Bool { didSet { if oldValue, !speakLive { voice.flush() } } }
@@ -209,9 +213,13 @@ public final class ClientSession {
     public init(config: SessionConfig, overlay: OverlayController? = nil) {
         self.config = config
         confirmCountdown = config.confirmCountdown
+        speed = min(max(config.speed, 0), 1)
         speakLive = config.speakLive
         self.overlay = overlay
         executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
+        if let cg = executor.poster as? CGEventPoster {
+            cg.glideDuration = Self.glideDuration(for: Theme.Buddy.speed)
+        }
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
         simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
         connection = BrainConnection(url: config.brainURL)
@@ -250,6 +258,21 @@ public final class ClientSession {
 
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
     public func stopSpeaking() { speaker?.stop() }
+
+    /// Map Pointer speed (slow/normal/fast) to real Drive-mode cursor glide duration.
+    public static func glideDuration(for speed: Theme.Buddy.Speed) -> Double {
+        switch speed {
+        case .slow: return 0.28
+        case .normal: return 0.12
+        case .fast: return 0.0
+        }
+    }
+
+    public func setCursorSpeed(_ speed: Theme.Buddy.Speed) {
+        if let cg = executor.poster as? CGEventPoster {
+            cg.glideDuration = Self.glideDuration(for: speed)
+        }
+    }
 
     /// One Esc: stop talking and wipe the drawings (the brain hears it).
     /// Esc twice still stops everything.
@@ -874,6 +897,7 @@ public final class ClientSession {
             frontPID: front?.processIdentifier, keysPID: executor.targetPID(at: nil))
         s.frames_held = framesHeld?.why.rawValue
         s.frames_held_since = framesHeld?.since
+        s.speed = speed
         // Only on change, and the pointer only coarsely, to keep traffic low.
         var coarse = s
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)

@@ -97,6 +97,33 @@ public final class CGEventPoster: EventPoster {
     }
 
     private var downStrokes: [String: KeyStroke] = [:]
+    /// Target duration (seconds) to glide the real pointer in Drive mode (.system).
+    /// 0 teleports instantly; > 0 interpolates tagged intermediate move/drag events.
+    public var glideDuration: Double = 0.12
+
+    private func glideIfNeeded(to point: CGPoint, type: CGEventType, button: MouseButton, flags: UInt64, target: PostTarget) {
+        guard case .system = target, glideDuration > 0, (type == .mouseMoved || type == .leftMouseDragged || type == .rightMouseDragged || type == .otherMouseDragged) else {
+            return
+        }
+        let start = currentPoint(target)
+        let dist = hypot(point.x - start.x, point.y - start.y)
+        guard dist >= 12 else { return }
+        let t = mouseTypes(button)
+        let duration = min(glideDuration * min(max(Double(dist) / 350.0, 0.5), 1.8), 0.6)
+        let steps = max(4, min(24, Int(duration / 0.016)))
+        let stepUs = useconds_t((duration / Double(steps)) * 1_000_000)
+        for i in 1..<steps {
+            let p = Double(i) / Double(steps)
+            let eased = p < 0.5 ? 2 * p * p : 1 - pow(-2 * p + 2, 2) / 2
+            let intermediate = CGPoint(x: start.x + (point.x - start.x) * eased,
+                                       y: start.y + (point.y - start.y) * eased)
+            if let ev = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: intermediate, mouseButton: t.cg) {
+                tag(ev, flags: flags)
+                deliver(ev, target)
+            }
+            if stepUs > 0 { usleep(stepUs) }
+        }
+    }
 
     public func post(_ e: OSEvent, to target: PostTarget) throws {
         let point = (e.x != nil && e.y != nil) ? CGPoint(x: e.x!, y: e.y!) : currentPoint(target)
@@ -112,6 +139,7 @@ public final class CGEventPoster: EventPoster {
             case .mouseUp: type = t.up
             default: type = t.drag
             }
+            glideIfNeeded(to: point, type: type, button: e.button, flags: e.flags, target: target)
             guard let ev = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: t.cg) else {
                 throw PostError.createFailed(e.kind.rawValue)
             }

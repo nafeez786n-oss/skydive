@@ -264,6 +264,8 @@ class LiveAgent:
         busy_hold_s: float = 4.0,
         burst_s: float = 2.0,
         speak: bool = False,
+        custom_instructions: str = "",
+        budget_usd: float | None = None,
     ):
         self.s = session
         self.backend = backend
@@ -282,6 +284,10 @@ class LiveAgent:
         # Spoken replies are opt-in: the model's voice goes to the client only
         # when it asked for it (live.start speak: true); transcripts always do.
         self.speak = speak
+        self.custom_instructions = (custom_instructions or "").strip()[:2000]
+        self.budget_usd = float(budget_usd) if budget_usd and budget_usd > 0 else None
+        self._budget_warned: set[int] = set()
+        self._budget_paused = False
         self.last_voice_t = -1e9
         self.last_tool_t = -1e9
         self.trace: list[dict[str, Any]] = []
@@ -314,9 +320,14 @@ class LiveAgent:
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
 
+    def system_prompt(self) -> str:
+        if not self.custom_instructions:
+            return LIVE_PROMPT
+        return f"{LIVE_PROMPT}\n\nUser preferences (always follow unless unsafe):\n{self.custom_instructions}"
+
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        await self.backend.connect(LIVE_PROMPT, TOOLS)
+        await self.backend.connect(self.system_prompt(), TOOLS)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -351,6 +362,21 @@ class LiveAgent:
             self.audio_q.put_nowait(pcm)
         except asyncio.QueueFull:
             pass
+
+    async def feed_text(self, text: str) -> bool:
+        """Send a typed user turn into the active Live session (Skydive-style
+        voice + text switching). Returns False if this Live backend cannot
+        accept mid-session text turns (e.g. gemini-live-duplex-1)."""
+        clean = (text or "").strip()
+        if not clean or self.closed or not getattr(self.backend, "text_turns", True):
+            return False
+        self.heard_stop = False
+        self.last_voice_t = self.s.clock.now()
+        self.user_text = clean
+        self.trace.append({"t": round(self.last_voice_t, 3), "user_text": clean[-200:]})
+        await self.s.emit("live.transcript", role="user", text=clean[-400:], final=True)
+        await self.backend.send_text(clean)
+        return True
 
     # ------------------------------------------------------------------- pumps
     async def _audio(self) -> None:
@@ -397,7 +423,7 @@ class LiveAgent:
                     await self.backend.send_frame(f)  # keeps the 120 s idle timer away
                 continue
             # Wait out the gap, but wake early when the user starts talking.
-            while (wait := self.frame_gap() - (time.monotonic() - last_sent)) > 0:
+            while (wait := self.frame_gap() - (self._clock_now() - last_sent)) > 0:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
             last_seq = f.seq
@@ -419,8 +445,12 @@ class LiveAgent:
                 self.metrics.crops_sent += 1
             if await self.backend.send_frame(send, note):
                 self.metrics.frames_sent += 1
-                last_sent = time.monotonic()
+                last_sent = self._clock_now()
                 prev = img
+
+    def _clock_now(self) -> float:
+        t = self.s.clock.now()
+        return float(t) if isinstance(t, (int, float)) else time.monotonic()
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box
@@ -523,6 +553,7 @@ class LiveAgent:
             self.agent_text = ""
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
+            await self._check_budget()
         elif ev.kind == "error":
             self.metrics.errors.append(ev.text[:200])
 
@@ -796,9 +827,40 @@ class LiveAgent:
             await asyncio.gather(job, return_exceptions=True)
         d = self.s.describe(self.s.tasks.get(task_id))
         note = (d.get("notes") or [""])[-1]
-        await self.backend.send_text(f"[Freefall note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
+        msg = f"[Freefall note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500]
+        if getattr(self.backend, "text_turns", True):
+            await self.backend.send_text(msg)
+        else:
+            # Backends like gemini-live-duplex-1 drop text turns silently;
+            # show the completion note on screen so the user sees it.
+            await self.s.emit("say", text=f"Task #{task_id} {d['state']}: {note}"[:300])
 
     # ----------------------------------------------------------------- report
+    def estimated_cost_usd(self) -> float:
+        m = self.metrics
+        mins = max(0.0, (self.s.clock.now() - m.started_t) / 60) if m.started_t else 0.0
+        return m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0)
+
+    async def _check_budget(self) -> None:
+        if not self.budget_usd or self._budget_paused:
+            return
+        pct = (self.estimated_cost_usd() / self.budget_usd) * 100.0
+        for step in (10, 20, 30, 40):
+            if pct >= step and step not in self._budget_warned:
+                self._budget_warned.add(step)
+                await self.s.emit(
+                    "say",
+                    text=f"Live session has used ~{step}% of your ${self.budget_usd:.2f} allowance.",
+                )
+        if pct >= 50.0:
+            self._budget_paused = True
+            await self.s.emit(
+                "say",
+                text=f"Paused Live at ~{int(pct)}% of your ${self.budget_usd:.2f} allowance. Restart Live to continue.",
+            )
+            if self.s.live is self:
+                await self.s.live_stop()
+
     def summary(self) -> dict[str, Any]:
         m = self.metrics
         mins = max(1e-6, (self.s.clock.now() - m.started_t) / 60)
@@ -810,7 +872,7 @@ class LiveAgent:
             "audio_s": round(m.audio_s, 1),
             "tool_calls": len(m.tool_calls),
             "usage": json.loads(json.dumps(m.usage.__dict__)),
-            "cost_usd": round(m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0), 5),
+            "cost_usd": round(self.estimated_cost_usd(), 5),
             "resolver": dict(self.resolver.stats),
             "decisions": m.decisions,
             "interrupts": m.interrupts,

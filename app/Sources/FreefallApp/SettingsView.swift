@@ -86,6 +86,10 @@ struct SettingsView: View {
                 }
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                LabeledContent("Skydive-style preset") {
+                    Button("Apply preset") { state.applySkydivePreset() }
+                        .accessibilityHint("Enables Drive mode with paced cursor movement, mouse takeover, drawings, and Live mode while keeping safety confirmations on.")
+                }
             }
             Section(header: FormHeader("Drawing on screen")) {
                 Toggle(isOn: $state.drawingOn) {
@@ -102,12 +106,15 @@ struct SettingsView: View {
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
-                Picker("Pointer speed", selection: $state.cursorSpeed) {
-                    Text("Slow").tag(Theme.Buddy.Speed.slow)
-                    Text("Normal").tag(Theme.Buddy.Speed.normal)
-                    Text("Fast").tag(Theme.Buddy.Speed.fast)
+                VStack(alignment: .leading, spacing: 2) {
+                    Picker("Pointer speed", selection: $state.cursorSpeed) {
+                        Text("Slow").tag(Theme.Buddy.Speed.slow)
+                        Text("Normal").tag(Theme.Buddy.Speed.normal)
+                        Text("Fast").tag(Theme.Buddy.Speed.fast)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Controls both the companion and real cursor glide speed in Drive mode.").font(T.callout).foregroundStyle(P.ink2)
                 }
-                .pickerStyle(.segmented)
             }
             startupSection
             safetySection

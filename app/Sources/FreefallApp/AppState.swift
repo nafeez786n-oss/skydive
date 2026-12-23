@@ -190,7 +190,12 @@ final class AppState: ObservableObject {
     }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
-    @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
+    @Published var speed: Double {
+        didSet {
+            defaults.set(speed, forKey: "speed")
+            session?.speed = speed
+        }
+    }
     @Published var letModelSeeFreefall: Bool { didSet { defaults.set(letModelSeeFreefall, forKey: "seeFreefall") } }
     /// Settings > Privacy: black out password manager windows in every frame (on by default).
     @Published var hidePasswordManagers: Bool {
@@ -201,7 +206,7 @@ final class AppState: ObservableObject {
     }
     /// Drawings (Settings > General): the model may draw on screen, sees its
     /// own drawings in the frames (on by default, so it can check them), and
-    /// the companion glides at this speed.
+    /// the companion (plus the Drive-mode cursor) glides at this speed.
     @Published var drawingOn: Bool {
         didSet { defaults.set(drawingOn, forKey: "drawingOn"); overlay.drawing.store.setPaused(!drawingOn) }
     }
@@ -213,7 +218,28 @@ final class AppState: ObservableObject {
         }
     }
     @Published var cursorSpeed: Theme.Buddy.Speed {
-        didSet { defaults.set(cursorSpeed.rawValue, forKey: "cursorSpeed"); Theme.Buddy.speed = cursorSpeed }
+        didSet {
+            defaults.set(cursorSpeed.rawValue, forKey: "cursorSpeed")
+            Theme.Buddy.speed = cursorSpeed
+            session?.setCursorSpeed(cursorSpeed)
+        }
+    }
+
+    /// One-click preset that configures Freefall to behave closely like OpenAI Skydive:
+    /// Drive mode with real paced cursor movement, mouse/keyboard takeover, persistent
+    /// drawings, voice+text Live mode (if voice is not pinned local), and safety prompts on.
+    func applySkydivePreset() {
+        driveConsent = true
+        mode = .drive
+        pointerTolerance = .standard
+        speed = 0.5
+        cursorSpeed = .normal
+        confirmRisky = true
+        drawingOn = true
+        drawingsVisible = true
+        if !voiceKeptLocal && !voiceStaysLocal {
+            setLive(true)
+        }
     }
     @Published var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
     /// `screen` (default): the whole display goes to the model. `app`: Private
@@ -925,6 +951,7 @@ final class AppState: ObservableObject {
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
         cfg.confirmations = confirmRisky
         cfg.confirmCountdown = Double(countdown)
+        cfg.speed = speed
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
         cfg.capture.includeOwnWindows = letModelSeeFreefall
