@@ -544,11 +544,17 @@ class ProjectStore:
             )
         return cp.id
 
-    def latest_checkpoint(self, project_id: str) -> Checkpoint | None:
-        row = self.db.execute(
-            "SELECT * FROM checkpoints WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            (project_id,),
-        ).fetchone()
+    def latest_checkpoint(self, project_id: str, *, task_id: str | None = None) -> Checkpoint | None:
+        if task_id is None:
+            row = self.db.execute(
+                "SELECT * FROM checkpoints WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
+        else:
+            row = self.db.execute(
+                "SELECT * FROM checkpoints WHERE project_id = ? AND task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (project_id, task_id),
+            ).fetchone()
         if row is None:
             return None
         return Checkpoint(
@@ -600,6 +606,13 @@ class ProjectStore:
             (project_id,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def latest_approval(self, project_id: str, task_id: str) -> dict[str, Any] | None:
+        row = self.db.execute(
+            "SELECT * FROM approvals WHERE project_id = ? AND task_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1",
+            (project_id, task_id),
+        ).fetchone()
+        return dict(row) if row is not None else None
 
     # ---------------------------------------------------------------- audit
     def record_audit(self, event: AuditEvent) -> int:
