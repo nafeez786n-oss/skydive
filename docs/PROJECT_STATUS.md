@@ -24,10 +24,11 @@
 | **M14** — Voice & Multimodal Controls | **Done** | `e4c39d4` | `src/freefall/live/voice_control.py` (stop/mute/pause/resume/status/approval/correction routed through `PermissionManager`) |
 | **M15** — Unified Desktop Control Center | **Done** (Swift pending Mac build) | `b69fe00` | Standalone SwiftUI `ControlCenterView.swift` (objective, mode picker, controls, approvals, tasks, deliverables, logs) |
 | **M16** — Observability & Hardening | **Done** | `7902520` | `src/freefall/diagnostics.py` (redacted JSON/Markdown checks for Python, DB permissions, resources, optional n8n) |
-| **M17** — Companion Docs & E2E Verification | **Done** | (this commit) | `docs/ARCHITECTURE.md`, `docs/SECURITY_MODEL.md`, `docs/TESTING.md`, combined SKYDIVE Python regression suite |
+| **M17** — Companion Docs & E2E Verification | **Done** | `14248d0` | `docs/ARCHITECTURE.md`, `docs/SECURITY_MODEL.md`, `docs/TESTING.md`, combined 93/93 SKYDIVE suite |
+| **Post-M17** — Runtime/CLI Wiring & Core mypy Fixes | **Done** | `6db15a5` + (this commit) | Added `SkydiveRuntime` (`src/freefall/runtime.py`) + CLI commands `project`, `memory`, `skydive doctor`; kept `server/session.py` strictly aligned with `protocol/freefall-protocol.v1.json` (10/10 `test_protocol_spec`, 30/30 `test_server`); fixed mypy errors in `safety/acting.py`, `tasks/__init__.py`, `tasks/routines.py`, `live/agent.py` (0 errors in those 4 files; 888/888 tests passed in targeted regression sweep; 7 modified/added Swift files pass static bracket check) |
 
-## Honest Verification Scope & Pending External Items
-- **macOS Swift app (`app/`):** Cannot be compiled or tested on this Linux x86_64 VM (`swiftc` unavailable). Run `cd app && ./scripts/test.sh && make app` on Apple silicon macOS.
-- **Live external services:** Real n8n instances, live OpenAI/Gemini Live audio, live search APIs, and JS-rendering Playwright/CDP browser backends require user credentials/setup and are mocked/stubbed in local tests.
-- **Legacy mypy debt:** Upstream pre-existing files still carry baseline mypy errors (138 reported in M1); all new SKYDIVE modules pass `mypy --follow-imports=silent` with **0 issues**.
-- **Unpushed commits:** Local commits `985ba4d` (M1) through M17 remain local on `skydive-mode`; push only after explicit user approval.
+## Honest Verification Scope & Remaining External Blockers
+- **macOS Swift build & device tests:** Physically impossible on this Linux x86_64 VM (`swiftc` unavailable). Static bracket/string/comment checks passed on all 7 modified/added Swift files. Run `cd app && ./scripts/test.sh && make app` on Apple silicon macOS.
+- **Live external services:** Real n8n instances, live OpenAI/Gemini Live audio, live search APIs, and JS-rendering Playwright/CDP browser backends require user credentials and connectivity. Tests A–D run locally (A = real temp Git + `pytest`, B = mocked n8n API, C = real SQLite reopen + mocked probe, D = real `PermissionManager` + `ProjectOrchestrator`).
+- **Remaining legacy mypy debt:** 137 baseline errors remain in 28 untouched upstream files (incl. macOS/Windows-only modules like `quartz.py`, `interrupt_win.py`, `displays_win.py`, `windows.py`); all 42 new SKYDIVE source files + 4 fixed core files pass `mypy --follow-imports=silent` with **0 issues**.
+- **Unpushed commits:** Local commits `985ba4d` (M1) through HEAD remain local on `skydive-mode`; push requires explicit user approval (`git push fork skydive-mode`).
