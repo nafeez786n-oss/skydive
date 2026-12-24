@@ -10,6 +10,12 @@ public final class DrawingStore: ObservableObject {
     @Published public var hover: String?
     /// The user turned drawing off: new lines are refused with draw_paused.
     @Published public private(set) var paused = false
+    /// When enabled, new annotations stay on screen until erased or cleared (subject to `maxKept`).
+    @Published public var persistAnnotations = false
+    /// Optional default text/stroke color name or hex applied when a drawing specifies no color.
+    @Published public var defaultTextColor: String?
+    /// Optional default background color name or hex for card/answer annotations (consumed by views).
+    @Published public var defaultBackgroundColor: String?
     /// Card and answer frames as laid out (global points), for clicks.
     public var cardFrames: [String: CGRect] = [:]
     /// Elements drawings follow (`box #N`), re-read by the tracker.
@@ -24,9 +30,17 @@ public final class DrawingStore: ObservableObject {
     /// Add a drawing. Throws `draw_limit` (too many kept or on screen) or `draw_paused`.
     public func add(_ item: DrawItem, element: AXNode? = nil) throws {
         if paused { throw DrawError.limit("draw_paused: the user turned drawing off") }
-        let evicted = try board.add(item)
+        var stored = item
+        if persistAnnotations {
+            stored.spec.keep = true
+            stored.until = .infinity
+        }
+        if stored.spec.color == nil, let color = defaultTextColor, !color.isEmpty {
+            stored.spec.color = color
+        }
+        let evicted = try board.add(stored)
         for id in evicted { forget(id) }
-        if let element { elements[item.id] = element }
+        if let element { elements[stored.id] = element }
         now = BuddyModel.now
     }
 

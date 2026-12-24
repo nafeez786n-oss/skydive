@@ -1536,6 +1536,7 @@ class Session:
                     speak=speak,
                     custom_instructions=getattr(cfg, "custom_instructions", ""),
                     budget_usd=(getattr(cfg, "live_budget_usd", 0.0) or None),
+                    allow_raw_coords=bool(getattr(cfg, "allow_raw_coords", False)),
                 )
                 await agent.start()
                 break

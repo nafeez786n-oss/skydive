@@ -266,6 +266,7 @@ class LiveAgent:
         speak: bool = False,
         custom_instructions: str = "",
         budget_usd: float | None = None,
+        allow_raw_coords: bool = False,
     ):
         self.s = session
         self.backend = backend
@@ -286,6 +287,7 @@ class LiveAgent:
         self.speak = speak
         self.custom_instructions = (custom_instructions or "").strip()[:2000]
         self.budget_usd = float(budget_usd) if budget_usd and budget_usd > 0 else None
+        self.allow_raw_coords = bool(allow_raw_coords)
         self._budget_warned: set[int] = set()
         self._budget_paused = False
         self.last_voice_t = -1e9
@@ -700,12 +702,18 @@ class LiveAgent:
                 if p.verb == "drag"
                 else [(p.args["x"], p.args["y"])]
             )
-            for x, y in pts:
-                near = any(
-                    abs(f.x - x) <= RAW_TOLERANCE_PX and abs(f.y - y) <= RAW_TOLERANCE_PX for f in self.refs.values()
-                )
-                if not near:
-                    return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
+            raw_ok = self.allow_raw_coords and (
+                getattr(self.backend, "vision_coords", False) is True
+                or getattr(self.backend, "computer_use", False) is True
+            )
+            if not raw_ok:
+                for x, y in pts:
+                    near = any(
+                        abs(f.x - x) <= RAW_TOLERANCE_PX and abs(f.y - y) <= RAW_TOLERANCE_PX
+                        for f in self.refs.values()
+                    )
+                    if not near:
+                        return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
         return resolved, None
 
     async def tool_act(self, lines: list[str] | str = ()) -> dict:

@@ -122,6 +122,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "app_notes",
         # Global user instructions go into planner and Live prompts.
         "custom_instructions",
+        # Optional Live raw-coordinate fast path (opt-in user config only).
+        "allow_raw_coords",
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
@@ -271,6 +273,9 @@ class Config:
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
     # Optional Live mode allowance (USD): warns at 10/20/30/40% and pauses at 50%.
     live_budget_usd: float = 0.0
+    # Opt-in Live fast path allowing raw pixel coordinates when the backend model
+    # declares vision_coords/computer_use capability (still gated by safety checks).
+    allow_raw_coords: bool = False
 
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
     # unless that provider is picked. "" = find a trusted `codex` in the usual
