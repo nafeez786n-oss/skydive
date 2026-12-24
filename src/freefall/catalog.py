@@ -53,6 +53,19 @@ class Model:
     def drives_freefall(self) -> bool:
         return self.vision and self.tools
 
+    def to_capabilities(self, vendor: str, *, local: bool = False) -> Any:
+        from .core.contracts import ModelCapabilities
+
+        spec = self.id if ":" in self.id else f"{vendor}:{self.id}"
+        return ModelCapabilities(
+            spec=spec,
+            local=local,
+            text=True,
+            vision=self.vision,
+            tools=self.tools,
+            context_window=self.context,
+        )
+
 
 @dataclass
 class Catalog:
