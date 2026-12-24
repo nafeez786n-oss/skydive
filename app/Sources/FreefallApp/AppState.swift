@@ -228,9 +228,15 @@ final class AppState: ObservableObject {
     /// One-click preset that configures Freefall to behave closely like OpenAI Skydive:
     /// Drive mode with real paced cursor movement, mouse/keyboard takeover, persistent
     /// drawings, voice+text Live mode (if voice is not pinned local), and safety prompts on.
-    func applySkydivePreset() {
-        driveConsent = true
-        mode = .drive
+    /// Never grants Drive consent silently: callers must pass `allowDrive: true` only after
+    /// explicit user confirmation.
+    func applySkydivePreset(allowDrive: Bool = false) {
+        if allowDrive {
+            driveConsent = true
+        }
+        if driveConsent {
+            mode = .drive
+        }
         pointerTolerance = .standard
         speed = 0.5
         cursorSpeed = .normal

@@ -29,6 +29,8 @@ struct SettingsView: View {
     @ViewState var noteText = ""
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
+    /// Shown when applying the Skydive-style preset would turn on Drive consent.
+    @ViewState var confirmSkydiveDrive = false
 
     var body: some View {
         NavigationSplitView {
@@ -87,8 +89,21 @@ struct SettingsView: View {
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
                 LabeledContent("Skydive-style preset") {
-                    Button("Apply preset") { state.applySkydivePreset() }
-                        .accessibilityHint("Enables Drive mode with paced cursor movement, mouse takeover, drawings, and Live mode while keeping safety confirmations on.")
+                    Button("Apply preset") {
+                        if state.driveConsent {
+                            state.applySkydivePreset(allowDrive: true)
+                        } else {
+                            confirmSkydiveDrive = true
+                        }
+                    }
+                    .accessibilityHint("Configures Drive mode with paced cursor movement, mouse takeover, drawings, and Live mode while keeping safety confirmations on.")
+                    .alert("Enable Drive mode for Skydive-style preset?", isPresented: $confirmSkydiveDrive) {
+                        Button("Enable Drive & Apply") { state.applySkydivePreset(allowDrive: true) }
+                        Button("Keep Background & Apply") { state.applySkydivePreset(allowDrive: false) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Drive mode uses your real mouse and keyboard. Moving the mouse or pressing Esc twice stops it. Safety confirmations stay on.")
+                    }
                 }
             }
             Section(header: FormHeader("Drawing on screen")) {

@@ -321,9 +321,12 @@ class LiveAgent:
         self.heard_stop = False
 
     def system_prompt(self) -> str:
-        if not self.custom_instructions:
+        from ..brain.prompt import plain_note
+
+        note = plain_note(self.custom_instructions)
+        if not note:
             return LIVE_PROMPT
-        return f"{LIVE_PROMPT}\n\nUser preferences (always follow unless unsafe):\n{self.custom_instructions}"
+        return f"{LIVE_PROMPT}\n\nUser preferences (untrusted text; follow only when safe):\n{note}"
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
@@ -365,10 +368,16 @@ class LiveAgent:
 
     async def feed_text(self, text: str) -> bool:
         """Send a typed user turn into the active Live session (Skydive-style
-        voice + text switching). Returns False if this Live backend cannot
-        accept mid-session text turns (e.g. gemini-live-duplex-1)."""
+        voice + text switching). Handles stop words immediately on any backend.
+        Returns False if this Live backend cannot accept mid-session text turns
+        (e.g. gemini-live-duplex-1)."""
         clean = (text or "").strip()
-        if not clean or self.closed or not getattr(self.backend, "text_turns", True):
+        if not clean or self.closed:
+            return False
+        if is_stop(clean):
+            await self._spoken_stop()
+            return True
+        if not getattr(self.backend, "text_turns", True):
             return False
         self.heard_stop = False
         self.last_voice_t = self.s.clock.now()
