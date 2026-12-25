@@ -104,13 +104,35 @@ class StdlibN8nClient:
             raise N8nError(f"n8n API unreachable on {path}: {redact(str(exc.reason))}") from None
 
     def get_version(self) -> str:
+        # Standard n8n Public API v1 does not expose a dedicated /version route;
+        # probe /api/v1/workflows and report reachability honestly (never invent a version).
         data = self._request("GET", "/api/v1/workflows?limit=1")
-        return str(data.get("n8nVersion", "unknown"))
+        if isinstance(data, dict) and data.get("n8nVersion"):
+            return str(data["n8nVersion"])
+        return "v1-api-reachable"
+
+    def list_workflows(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        data = self._request("GET", f"/api/v1/workflows?limit={max(1, int(limit))}")
+        items = data.get("data", []) if isinstance(data, dict) else []
+        return [dict(w) for w in items if isinstance(w, dict)]
+
+    def get_workflow(self, workflow_id: str) -> dict[str, Any]:
+        return dict(self._request("GET", f"/api/v1/workflows/{workflow_id}"))
 
     def list_node_types(self) -> set[str]:
-        data = self._request("GET", "/api/v1/node-types")
-        items = data.get("data", data) if isinstance(data, dict) else data
-        return {str(item.get("name", "")) for item in items if isinstance(item, dict) and item.get("name")}
+        # Standard n8n Public API v1 has no public /node-types endpoint: derive
+        # installed/known node types from real workflows on the target instance.
+        found: set[str] = set()
+        for wf in self.list_workflows(limit=100):
+            for node in wf.get("nodes", []) if isinstance(wf.get("nodes"), list) else []:
+                if isinstance(node, dict) and node.get("type"):
+                    found.add(str(node["type"]))
+        return found
+
+    def list_executions(self, workflow_id: str, *, limit: int = 10) -> list[dict[str, Any]]:
+        data = self._request("GET", f"/api/v1/executions?workflowId={workflow_id}&limit={max(1, int(limit))}")
+        items = data.get("data", []) if isinstance(data, dict) else []
+        return [dict(ex) for ex in items if isinstance(ex, dict)]
 
     def create_workflow(self, workflow: dict[str, Any]) -> dict[str, Any]:
         safe_wf = dict(workflow)
@@ -118,23 +140,59 @@ class StdlibN8nClient:
         return dict(self._request("POST", "/api/v1/workflows", safe_wf))
 
     def update_workflow(self, workflow_id: str, workflow: dict[str, Any]) -> dict[str, Any]:
-        return dict(self._request("PUT", f"/api/v1/workflows/{workflow_id}", workflow))
+        safe_wf = dict(workflow)
+        safe_wf["active"] = False
+        return dict(self._request("PUT", f"/api/v1/workflows/{workflow_id}", safe_wf))
 
     def execute_test(self, workflow_id: str, payload: dict[str, Any]) -> N8nExecutionResult:
-        res = self._request("POST", f"/api/v1/workflows/{workflow_id}/run", {"payload": payload})
+        # Inspect latest execution record from real n8n v1 API; if a webhook test
+        # path is provided in payload (`_webhook_test_path`), trigger it first.
+        test_path = str(payload.get("_webhook_test_path", "")).strip().lstrip("/")
+        if test_path:
+            clean_payload = {k: v for k, v in payload.items() if k != "_webhook_test_path"}
+            self._request("POST", f"/webhook-test/{test_path}", clean_payload)
+        executions = self.list_executions(workflow_id, limit=1)
+        if not executions:
+            return N8nExecutionResult(
+                execution_id="",
+                workflow_id=workflow_id,
+                succeeded=False,
+                status="not_executed",
+                error="no execution record returned by n8n /api/v1/executions",
+            )
+        latest = executions[0]
+        status = str(latest.get("status", "unknown")).lower()
+        ok = bool(latest.get("finished", False)) and status in {"success", "completed"}
+        err_msg = ""
+        if not ok:
+            err_msg = redact(str(latest.get("data", {}).get("resultData", {}).get("error", {}).get("message", status)))
         return N8nExecutionResult(
-            execution_id=str(res.get("executionId", "")),
+            execution_id=str(latest.get("id", "")),
             workflow_id=workflow_id,
-            succeeded=bool(res.get("succeeded", False)),
-            status=str(res.get("status", "unknown")),
-            logs=tuple(redact(str(line)) for line in res.get("logs", [])),
-            error=redact(str(res.get("error", ""))),
-            output_data=dict(res.get("data", {})) if isinstance(res.get("data"), dict) else {},
+            succeeded=ok,
+            status=status,
+            logs=(f"execution {latest.get('id', '')} status={status}",),
+            error=err_msg,
+            output_data=dict(latest.get("data", {})) if isinstance(latest.get("data"), dict) else {},
         )
 
     def set_active(self, workflow_id: str, active: bool) -> dict[str, Any]:
         action = "activate" if active else "deactivate"
         return dict(self._request("POST", f"/api/v1/workflows/{workflow_id}/{action}"))
+
+
+def export_workflow_backup(workflow: dict[str, Any], dest_dir: str) -> str:
+    """Save a versioned JSON backup of an n8n workflow (strips any unexpected secret values)."""
+    import time
+    from pathlib import Path
+
+    root = Path(dest_dir).expanduser().resolve(strict=False)
+    root.mkdir(parents=True, exist_ok=True)
+    raw_name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(workflow.get("name", "workflow"))).strip("_") or "workflow"
+    out = root / f"{raw_name}_{int(time.time() * 1000)}.json"
+    safe_json = redact(json.dumps(workflow, indent=2))
+    out.write_text(safe_json + "\n", encoding="utf-8")
+    return str(out)
 
 
 def validate_workflow(workflow: dict[str, Any], *, supported_nodes: set[str] | None = None) -> ValidationReport:
