@@ -174,6 +174,8 @@ class ResearchEngine:
         max_sources: int = 5,
         topics: list[str] | None = None,
         timeout_s: float = 15.0,
+        min_delay_s: float = 0.0,
+        sleep_fn=time.sleep,
     ) -> ResearchReport:
         report = ResearchReport(query=query)
         candidates: list[str] = []
@@ -194,6 +196,8 @@ class ResearchEngine:
 
         snapshots: list[tuple[str, PageSnapshot]] = []
         for idx, url in enumerate(candidates[: max(1, int(max_sources))], start=1):
+            if idx > 1 and min_delay_s > 0:
+                sleep_fn(min_delay_s)
             try:
                 snap = self.backend.fetch(url, timeout_s=timeout_s)
             except BrowserError as exc:
