@@ -382,6 +382,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             m.addItem(.separator())
         }
+        let cc = NSMenuItem(title: "Control Center…", action: #selector(openControlCenterWindow), keyEquivalent: "")
+        cc.target = self
+        m.addItem(cc)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
@@ -389,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return m
     }
 
+    @objc func openControlCenterWindow() { show("control-center") }
     @objc func openSettingsWindow() { show("settings") }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).
@@ -432,6 +436,10 @@ enum AppWindows {
                                               permissionsGranted: PermissionsModel.allGranted))
             view = AnyView(OnboardingView(state: state, flow: flow, finish: onboardingDone))
             style.insert(.fullSizeContentView)
+        case "control-center":
+            view = AnyView(ControlCenterHostView())
+            title = "SKYDIVE Control Center"
+            style.insert(.resizable)
         case "settings":
             view = AnyView(SettingsView(state: state))
             title = "Settings"
