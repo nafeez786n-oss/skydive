@@ -87,8 +87,8 @@ public struct ControlCenterSnapshot: Sendable {
 }
 
 public struct ControlCenterView: View {
-    @State private var objectiveText = ""
-    @State private var selectedMode: SkydiveExecutionMode = .supervised
+    @ViewState private var objectiveText = ""
+    @ViewState private var selectedMode: SkydiveExecutionMode = .supervised
     public let snapshot: ControlCenterSnapshot
     public var onSubmitObjective: (String, SkydiveExecutionMode) -> Void = { _, _ in }
     public var onApprove: (String) -> Void = { _ in }

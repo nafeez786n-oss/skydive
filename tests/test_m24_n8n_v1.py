@@ -49,8 +49,10 @@ def test_m24_stdlib_n8n_client_uses_standard_v1_endpoints(tmp_path: Path) -> Non
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode() or "{}")
             if self.path == "/api/v1/workflows":
-                assert body["active"] is False
-                workflows["wf-9"] = dict(body, id="wf-9")
+                if "active" in body:
+                    self._reply(400, {"message": "request/body/active is read-only"})
+                    return
+                workflows["wf-9"] = dict(body, id="wf-9", active=False)
                 self._reply(200, workflows["wf-9"])
                 return
             if self.path == "/webhook-test/task-notify":

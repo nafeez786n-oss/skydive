@@ -134,14 +134,23 @@ class StdlibN8nClient:
         items = data.get("data", []) if isinstance(data, dict) else []
         return [dict(ex) for ex in items if isinstance(ex, dict)]
 
+    @staticmethod
+    def _sanitize_workflow_payload(workflow: dict[str, Any]) -> dict[str, Any]:
+        # Standard n8n Public API v1 rejects read-only server fields (such as `active`,
+        # `activeVersionId`, `versionId`, `id`, timestamps, etc.) with HTTP 400 on POST/PUT.
+        # Send only the documented writable workflow schema fields; new workflows start inactive.
+        allowed = {"name", "nodes", "connections", "settings", "staticData"}
+        payload = {k: v for k, v in workflow.items() if k in allowed}
+        if not isinstance(payload.get("settings"), dict):
+            payload["settings"] = {}
+        return payload
+
     def create_workflow(self, workflow: dict[str, Any]) -> dict[str, Any]:
-        safe_wf = dict(workflow)
-        safe_wf["active"] = False  # Always import inactive first
+        safe_wf = self._sanitize_workflow_payload(workflow)
         return dict(self._request("POST", "/api/v1/workflows", safe_wf))
 
     def update_workflow(self, workflow_id: str, workflow: dict[str, Any]) -> dict[str, Any]:
-        safe_wf = dict(workflow)
-        safe_wf["active"] = False
+        safe_wf = self._sanitize_workflow_payload(workflow)
         return dict(self._request("PUT", f"/api/v1/workflows/{workflow_id}", safe_wf))
 
     def execute_test(self, workflow_id: str, payload: dict[str, Any]) -> N8nExecutionResult:
@@ -323,7 +332,17 @@ class N8nWorkflowBuilder:
     ) -> BuildAndTestReport:
         version = self.client.get_version()
         supported = self.client.list_node_types()
-        val = validate_workflow(workflow, supported_nodes=supported)
+        val = validate_workflow(workflow, supported_nodes=supported or None)
+        if not supported:
+            val = ValidationReport(
+                valid=val.valid,
+                errors=val.errors,
+                required_credentials=val.required_credentials,
+                warnings=(
+                    *val.warnings,
+                    "no existing workflows on target n8n instance to infer installed node types; allowlist check skipped",
+                ),
+            )
         if not val.valid:
             raise N8nError("workflow validation failed: " + "; ".join(val.errors))
 
@@ -344,7 +363,7 @@ class N8nWorkflowBuilder:
             repaired = repair_fn(current_wf, exec_res)
             if repaired is None:
                 break
-            re_val = validate_workflow(repaired, supported_nodes=supported)
+            re_val = validate_workflow(repaired, supported_nodes=supported or None)
             if not re_val.valid:
                 raise N8nError("repaired workflow failed validation: " + "; ".join(re_val.errors))
             repaired["active"] = False

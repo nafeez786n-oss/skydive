@@ -135,7 +135,7 @@ def test_test_b_n8n_build_repair_docs_and_prod_approval_gate() -> None:
             project_id="test-b",
             task_id="t-act",
         )
-        report = builder.build_and_test(wf, test_payload={"email": "lead@example.test"}, repair_fn=repair)
+        report = builder.build_and_test(wf, test_payload={"email": "lead@example.com"}, repair_fn=repair)
         assert report.n8n_version == "1.82.0"
         assert report.active is False
         assert report.repair_attempts == 1

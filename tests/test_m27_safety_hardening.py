@@ -32,11 +32,11 @@ def test_m27_fail_closed_parameter_binding_and_idempotency() -> None:
     assert out.decision == PermissionDecision.DENY and out.rule == "fail_closed_error"
 
     # Parameter-bound approval rejects tampered args & agent self-approval
-    digest = canonical_action_digest("send_email", target="a@example.test", params={"amount": 100})
+    digest = canonical_action_digest("send_email", target="a@example.com", params={"amount": 100})
     ok, _ = verify_approval_binding(
         approved_digest=digest,
         action="send_email",
-        target="a@example.test",
+        target="a@example.com",
         params={"amount": 100},
         requested_by_agent="n8n",
         approved_by="human_user",
@@ -46,7 +46,7 @@ def test_m27_fail_closed_parameter_binding_and_idempotency() -> None:
     tampered, why = verify_approval_binding(
         approved_digest=digest,
         action="send_email",
-        target="a@example.test",
+        target="a@example.com",
         params={"amount": 9999},
         requested_by_agent="n8n",
         approved_by="human_user",
@@ -56,7 +56,7 @@ def test_m27_fail_closed_parameter_binding_and_idempotency() -> None:
     self_ok, self_why = verify_approval_binding(
         approved_digest=digest,
         action="send_email",
-        target="a@example.test",
+        target="a@example.com",
         params={"amount": 100},
         requested_by_agent="n8n",
         approved_by="n8n",

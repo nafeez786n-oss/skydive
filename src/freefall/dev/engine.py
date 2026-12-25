@@ -198,7 +198,7 @@ class DevEngine:
         if not (self.workspace / ".git").exists():
             self.run_checked(["git", "init", "-b", safe])
             self.run_checked(["git", "config", "user.name", "SKYDIVE"])
-            self.run_checked(["git", "config", "user.email", "skydive@local.invalid"])
+            self.run_checked(["git", "config", "user.email", "skydive@example.com"])
             return safe
         res = self.run_checked(["git", "checkout", "-B", safe])
         if not res.ok:
