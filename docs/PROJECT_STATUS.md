@@ -25,10 +25,22 @@
 | **M15** — Unified Desktop Control Center | **Done** (Swift pending Mac build) | `b69fe00` | Standalone SwiftUI `ControlCenterView.swift` (objective, mode picker, controls, approvals, tasks, deliverables, logs) |
 | **M16** — Observability & Hardening | **Done** | `7902520` | `src/freefall/diagnostics.py` (redacted JSON/Markdown checks for Python, DB permissions, resources, optional n8n) |
 | **M17** — Companion Docs & E2E Verification | **Done** | `14248d0` | `docs/ARCHITECTURE.md`, `docs/SECURITY_MODEL.md`, `docs/TESTING.md`, combined 93/93 SKYDIVE suite |
-| **Post-M17** — Runtime/CLI Wiring & Core mypy Fixes | **Done** | `6db15a5` + (this commit) | Added `SkydiveRuntime` (`src/freefall/runtime.py`) + CLI commands `project`, `memory`, `skydive doctor`; kept `server/session.py` strictly aligned with `protocol/freefall-protocol.v1.json` (10/10 `test_protocol_spec`, 30/30 `test_server`); fixed mypy errors in `safety/acting.py`, `tasks/__init__.py`, `tasks/routines.py`, `live/agent.py` (0 errors in those 4 files; 888/888 tests passed in targeted regression sweep; 7 modified/added Swift files pass static bracket check) |
+| **Post-M17** — Runtime/CLI Wiring & Core mypy Fixes | **Done** | `6db15a5` / `36240cd` | Initial `SkydiveRuntime`, CLI `project`/`memory`/`skydive doctor`, 4 upstream mypy fixes |
+| **M18** — Unified Runtime & Gateway | **Done** | `7b3f953` | 16 built-in tools, 11 default agent handlers, lifecycle API, authenticated loopback `SkydiveGateway`, SQLite `check_same_thread=False` |
+| **M19** — AI Brain & Model Intelligence | **Done** | `9878236` | Ollama/OpenAI-compat discovery, `OllamaPlannerBackend`, labeled fallback, adaptive `replan_project()` |
+| **M20** — Real Agent Workforce | **Done** | `311c999` | `HandoffArtifact`, `DelegationError` cycle/depth guards, timeout enforcement |
+| **M21** — Universal Tools & Workflows | **Done** | `2f4a72e` | `validate_tool_args()`, `dry_run`, timeout, cancel, `WorkflowRunner` |
+| **M22** — Autonomous Computer Control | **Done** | `9be39f3` | `ComputerControlBridge`, action timeline, honest `os_permission_status()` |
+| **M23** — Software Dev Intelligence | **Done** | `05fdd41` | AST/JS `build_code_index()`, `dependency_map()`, `scan_diff_for_secrets()`, `safe_rollback_branch()` |
+| **M24** — n8n v1 API Alignment | **Done** (fixture only) | `baaf2ea` | Standard n8n Public API v1 endpoints, `export_workflow_backup()` |
+| **M25** — Research & Evidence Engine | **Done** | `47a5320` | `extract_document_text()`, `classify_citation_confidence()`, `min_delay_s` rate limiting |
+| **M26** — Memory & Knowledge | **Done** | `df407a8` | `add_deduped()`, provenance/expiry, `purge_expired()`, isolated summary, `evaluate_retrieval()` |
+| **M27** — Safety, Reliability & Recovery | **Done** | `80a7ee0` | `canonical_action_digest()`, `verify_approval_binding()`, `fail_closed_check()`, `IdempotencyLedger` |
+| **M28** — Desktop Control Center | **Done** (Swift pending Mac build) | `fe66d0a` | `SkydiveGatewayClient.swift`, `ControlCenterHostView`, menu-bar mount in `main.swift` |
+| **M29** — Acceptance & Release Proof | **Done** | (this commit) | `tests/test_m29_acceptance.py`, `docs/CAPABILITY_MATRIX.md`, `docs/RELEASE_NOTES_M18_M29.md` |
 
 ## Honest Verification Scope & Remaining External Blockers
-- **macOS Swift build & device tests:** Physically impossible on this Linux x86_64 VM (`swiftc` unavailable). Static bracket/string/comment checks passed on all 7 modified/added Swift files. Run `cd app && ./scripts/test.sh && make app` on Apple silicon macOS.
-- **Live external services:** Real n8n instances, live OpenAI/Gemini Live audio, live search APIs, and JS-rendering Playwright/CDP browser backends require user credentials and connectivity. Tests A–D run locally (A = real temp Git + `pytest`, B = mocked n8n API, C = real SQLite reopen + mocked probe, D = real `PermissionManager` + `ProjectOrchestrator`).
-- **Remaining legacy mypy debt:** 137 baseline errors remain in 28 untouched upstream files (incl. macOS/Windows-only modules like `quartz.py`, `interrupt_win.py`, `displays_win.py`, `windows.py`); all 42 new SKYDIVE source files + 4 fixed core files pass `mypy --follow-imports=silent` with **0 issues**.
-- **Unpushed commits:** Local commits `985ba4d` (M1) through HEAD remain local on `skydive-mode`; push requires explicit user approval (`git push fork skydive-mode`).
+- **macOS Swift build & device tests:** Unavailable on this Linux x86_64 VM (`swiftc` missing). Static bracket/string/comment checks passed on modified/added Swift files. Run `cd app && ./scripts/test.sh && make app` on Apple silicon macOS.
+- **Live external services:** Real Ollama daemon, live n8n instance (`N8N_BASE_URL` / `N8N_API_KEY`), live OpenAI/Gemini Live audio, live search APIs, and Playwright/CDP rendering are **NOT RUN** here; fixture/loopback tests are explicitly labeled.
+- **Remaining legacy mypy debt:** 137 baseline errors remain in 28 untouched upstream files; all new SKYDIVE modules pass `mypy --follow-imports=silent` with **0 issues**.
+- **Unpushed commits:** M18–M29 commits remain local on `skydive-mode` (`main` untouched at `9c4912d`). Push requires explicit user approval.
