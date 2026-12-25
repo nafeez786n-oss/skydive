@@ -6,7 +6,11 @@ tool allowlists, step limits, concurrency limits, and completion criteria.
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..core.contracts import AgentSpec, ExecutionMode, TaskNode
@@ -107,8 +111,26 @@ DEFAULT_AGENT_SPECS: dict[str, AgentSpec] = {
 AgentHandler = Callable[[str, TaskNode, dict[str, Any], ToolRegistry, frozenset[str]], TaskOutcome]
 
 
+@dataclass(frozen=True)
+class HandoffArtifact:
+    """Typed artifact explicitly passed between specialized agents (M20)."""
+
+    from_agent: str
+    to_agent: str
+    task_id: str
+    kind: str  # file | diff | report | test_result | workflow | summary
+    ref: str
+    summary: str = ""
+    sha256: str = ""
+    created_at: float = field(default_factory=time.time)
+
+
+class DelegationError(ValueError):
+    """Circular delegation or exceeded delegation depth limit."""
+
+
 class AgentCoordinator:
-    """Executes Orchestrator tasks via registered specialized agents with bounded tool scopes."""
+    """Executes Orchestrator tasks via registered specialized agents with handoffs, cycle & timeout guards."""
 
     def __init__(
         self,
@@ -116,11 +138,15 @@ class AgentCoordinator:
         *,
         specs: dict[str, AgentSpec] | None = None,
         mode: ExecutionMode = ExecutionMode.SUPERVISED,
+        max_delegation_depth: int = 4,
     ) -> None:
         self.tools = tools
         self.specs = dict(specs or DEFAULT_AGENT_SPECS)
         self.mode = mode
+        self.max_delegation_depth = max(1, int(max_delegation_depth))
         self._handlers: dict[str, AgentHandler] = {}
+        self._handoffs: list[HandoffArtifact] = []
+        self._lock = threading.Lock()
 
     def register_handler(self, agent_name: str, handler: AgentHandler) -> None:
         if agent_name not in self.specs:
@@ -130,6 +156,42 @@ class AgentCoordinator:
     def allowed_tools_for(self, agent_name: str) -> frozenset[str]:
         spec = self.specs.get(agent_name)
         return frozenset(spec.allowed_tools) if spec else frozenset()
+
+    def record_handoff(self, artifact: HandoffArtifact) -> None:
+        with self._lock:
+            self._handoffs.append(artifact)
+
+    def handoffs_for(self, *, to_agent: str | None = None, task_id: str | None = None) -> list[HandoffArtifact]:
+        with self._lock:
+            items = list(self._handoffs)
+        if to_agent is not None:
+            items = [h for h in items if h.to_agent == to_agent]
+        if task_id is not None:
+            items = [h for h in items if h.task_id == task_id]
+        return items
+
+    def delegate(
+        self,
+        from_agent: str,
+        to_agent: str,
+        project_id: str,
+        task: TaskNode,
+        context: dict[str, Any],
+        *,
+        call_stack: tuple[str, ...] = (),
+    ) -> TaskOutcome:
+        """Delegate work from `from_agent` to `to_agent` while blocking cycles & unbounded depth."""
+        stack = call_stack or (from_agent,)
+        if to_agent in stack:
+            raise DelegationError(f"circular delegation blocked: {' -> '.join((*stack, to_agent))}")
+        if len(stack) >= self.max_delegation_depth:
+            raise DelegationError(
+                f"delegation depth limit ({self.max_delegation_depth}) exceeded: {' -> '.join((*stack, to_agent))}"
+            )
+        next_ctx = dict(context)
+        next_ctx["delegation_stack"] = (*stack, to_agent)
+        next_ctx["delegated_by"] = from_agent
+        return self.execute(project_id, task, next_ctx)
 
     def execute(self, project_id: str, task: TaskNode, context: dict[str, Any]) -> TaskOutcome:
         spec = self.specs.get(task.owner_agent)
@@ -154,4 +216,16 @@ class AgentCoordinator:
             "timeout_s": spec.timeout_s,
             "allowed_tools": sorted(allowed),
         }
+        enriched["handoffs"] = self.handoffs_for(to_agent=spec.name)
+        if spec.timeout_s and spec.timeout_s > 0:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                fut = pool.submit(handler, project_id, task, enriched, self.tools, allowed)
+                try:
+                    return fut.result(timeout=spec.timeout_s)
+                except FutureTimeout:
+                    return TaskOutcome(
+                        succeeded=False,
+                        error=f"agent {spec.name!r} timed out after {spec.timeout_s}s",
+                        retryable=False,
+                    )
         return handler(project_id, task, enriched, self.tools, allowed)
