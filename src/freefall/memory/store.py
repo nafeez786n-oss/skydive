@@ -102,7 +102,7 @@ class MemoryStore:
                 info = self.path.stat()
                 if info.st_uid == os.getuid() and info.st_mode & 0o077:
                     self.path.chmod(0o600)
-        self.db = sqlite3.connect(str(self.path) if self.path else ":memory:")
+        self.db = sqlite3.connect(str(self.path) if self.path else ":memory:", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         if self.on_disk:
             self.db.execute("PRAGMA journal_mode = WAL")

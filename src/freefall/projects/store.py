@@ -190,7 +190,7 @@ class ProjectStore:
         self.path = Path(path).expanduser() if self.on_disk else None
         if self.path is not None:
             _ensure_private_db(self.path)
-        self.db = sqlite3.connect(str(self.path) if self.path else ":memory:")
+        self.db = sqlite3.connect(str(self.path) if self.path else ":memory:", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         if self.on_disk:
