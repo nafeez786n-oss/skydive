@@ -2,6 +2,7 @@
 
 from .discovery import WorkspaceSnapshot, discover_workspace
 from .engine import KNOWN_AGENTS, PlannerBackend, ProjectPlanner
+from .llm_backend import OllamaPlannerBackend, parse_model_plan, replan_project
 from .objective import (
     ObjectiveKind,
     classify_objective,
@@ -14,6 +15,7 @@ from .validator import PlannerError, summarize_plan_context, topological_order, 
 __all__ = [
     "KNOWN_AGENTS",
     "ObjectiveKind",
+    "OllamaPlannerBackend",
     "PlannerBackend",
     "PlannerError",
     "ProjectPlanner",
@@ -22,7 +24,9 @@ __all__ = [
     "detect_missing_questions",
     "discover_workspace",
     "infer_risk_tier",
+    "parse_model_plan",
     "parse_objective",
+    "replan_project",
     "summarize_plan_context",
     "topological_order",
     "validate_plan",
